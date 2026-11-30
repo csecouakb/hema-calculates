@@ -1,7 +1,7 @@
 {
-  "name": "CashMate — Smart Cash Register",
+  "name": "CashMate — সহজ ক্যাশ রেজিস্টার",
   "short_name": "CashMate",
-  "description": "দ্রুত ক্যাশ রেজিস্টার ও হিসাব মিলানো",
+  "description": "অফলাইন ক্যাশ নোট কাউন্টার, রেজিস্টার ও দিনশেষের হিসাব",
   "lang": "bn",
   "start_url": "./",
   "scope": "./",
