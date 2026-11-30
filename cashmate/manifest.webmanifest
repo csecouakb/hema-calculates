@@ -1,0 +1,12 @@
+{
+  "name": "CashMate — Smart Cash Register",
+  "short_name": "CashMate",
+  "description": "দ্রুত ক্যাশ রেজিস্টার ও হিসাব মিলানো",
+  "lang": "bn",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f6f4",
+  "theme_color": "#123b32",
+  "icons": []
+}
