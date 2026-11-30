@@ -59,6 +59,12 @@
 <div id="entriesList"></div>
 </div>
 <div class="card">
+<div class="section-title">অনলাইন Sync <span class="pill" id="syncStatus">LOCAL ONLY</span></div>
+<div class="hint">Offline-এ সব কাজ চলবে। Worker configure করলে online হলেই Sync হবে।</div>
+<div class="field"><label>Cloudflare Worker URL</label><input id="workerUrl" placeholder="https://your-worker.workers.dev"></div>
+<div class="field"><label>Sync Token</label><input id="syncToken" type="password" placeholder="Worker token"></div>
+<div class="btnrow"><button class="btn secondary" id="saveSyncSettings">SETTINGS SAVE</button><button class="btn" id="syncNow">SYNC NOW</button></div>
+<div class="hint" id="syncInfo" style="margin-top:8px">এখন Local Mode। Worker deploy হলে Sync configure করুন।</div>
 <div class="section-title">ডেটা ব্যাকআপ</div>
 <div class="hint">প্রতিদিন কাজ শেষে JSON Backup ডাউনলোড করে নিরাপদ জায়গায় রাখুন।</div>
 <div class="btnrow"><button class="btn secondary" id="exportBtn">BACKUP DOWNLOAD</button><button class="btn secondary" id="importBtn">BACKUP RESTORE</button></div>
@@ -129,6 +135,38 @@ function exportBackup(){Promise.all([all('entries'),all('counts')]).then(([entri
 async function importBackup(file){try{const data=JSON.parse(await file.text());if(data.app!=='CashMate'||!Array.isArray(data.entries)||!Array.isArray(data.counts))throw Error('Invalid');if(!confirm('Backup-এর '+data.entries.length+'টি এন্ট্রি ও '+data.counts.length+'টি Cash Count যোগ হবে। একই ID থাকলে পুরোনোটি থাকবে। Continue?'))return;for(const e of data.entries)await put('entries',e);for(const c of data.counts)await put('counts',c);toast('Backup Restore সম্পন্ন');refresh()}catch{toast('Backup ফাইলটি সঠিক নয়')}}
 function tab(name){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id==='panel-'+name));}
 async function makeDailyBackup(){try{const [entries,counts]=await Promise.all([all('entries'),all('counts')]);await put('backups',{date:today(),createdAt:Date.now(),entries,counts});$('storageStatus').textContent='AUTO BACKUP OK';}catch(e){$('storageStatus').textContent='BACKUP ERROR';}}
+let syncBusy=false;
+function syncConfig(){return {url:localStorage.getItem('cashmate_worker_url')||'',token:localStorage.getItem('cashmate_sync_token')||''}}
+function syncBadge(s){const el=$('syncStatus');if(el)el.textContent=s}
+async function runSync(){
+ if(syncBusy)return;
+ if(!navigator.onLine){syncBadge('OFFLINE');$('syncInfo').textContent='Offline: ডেটা এই ডিভাইসে সুরক্ষিত আছে। Online হলে Sync হবে।';return}
+ const cfg=syncConfig();
+ if(!cfg.url||!cfg.token){syncBadge('LOCAL ONLY');$('syncInfo').textContent='Worker URL ও Token সেট করলে Sync চালু হবে।';return}
+ syncBusy=true;syncBadge('SYNCING');
+ try{
+  const [entries,counts]=await Promise.all([all('entries'),all('counts')]);
+  const headers={'Content-Type':'application/json','Authorization':'Bearer '+cfg.token};
+  const base=cfg.url.replace(/\/$/,'');
+  const up=await fetch(base+'/sync',{method:'POST',headers,body:JSON.stringify({entries,counts})});
+  if(!up.ok)throw new Error('Upload '+up.status);
+  const down=await fetch(base+'/sync',{method:'GET',headers});
+  if(!down.ok)throw new Error('Download '+down.status);
+  const remote=await down.json();
+  for(const e of(remote.entries||[]))await put('entries',e);
+  for(const x of(remote.counts||[]))await put('counts',x);
+  syncBadge('SYNCED');$('syncInfo').textContent='সর্বশেষ Sync: '+new Date().toLocaleString('bn-BD');
+  await refresh();
+ }catch(err){syncBadge('SYNC ERROR');$('syncInfo').textContent='Sync হয়নি: '+String(err.message||err)+' · Local data নিরাপদ আছে।'}
+ finally{syncBusy=false}
+}
+function setupSync(){
+ const cfg=syncConfig();$('workerUrl').value=cfg.url;$('syncToken').value=cfg.token;
+ $('saveSyncSettings').onclick=()=>{localStorage.setItem('cashmate_worker_url',$('workerUrl').value.trim());localStorage.setItem('cashmate_sync_token',$('syncToken').value.trim());toast('Sync settings saved');runSync()};
+ $('syncNow').onclick=runSync;
+ window.addEventListener('online',runSync);
+ window.addEventListener('offline',()=>{syncBadge('OFFLINE');$('syncInfo').textContent='Offline mode চালু।'});
+}
 function init(){setupSync();renderNotes();renderTotals();document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>tab(b.dataset.tab));$('moreToggle').onclick=()=>{smallOpen=!smallOpen;$('moreNotes').classList.toggle('hidden',!smallOpen);$('moreToggle').textContent=smallOpen?'− HIDE SMALL NOTES':'＋ MORE NOTES · ১০ ও ৫ টাকার নোট';renderNotes();renderTotals()};$('openCalc').onclick=openCalc;$('closeCalc').onclick=$('calcCancel').onclick=()=>$('calcModal').classList.remove('open');$('keypad').innerHTML=['7','8','9','÷','4','5','6','×','1','2','3','−','C','0','⌫','+'].map(k=>'<button class="key '+('÷×−+'.includes(k)?'op':'')+'" data-key="'+k+'">'+k+'</button>').join('');document.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>calcKey(({'÷':'/','×':'*','−':'-'}[b.dataset.key]||b.dataset.key)));$('calcOk').onclick=()=>{try{const v=calcEval(calcExpr);if(v<=0)throw Error();miscItems.push(v);$('calcModal').classList.remove('open');renderTotals()}catch{toast('সঠিক হিসাব লিখুন')}};$('addBtn').onclick=addEntry;$('newBtn').onclick=()=>{if((noteTotal()+miscTotal())>0&&!confirm('বর্তমান হিসাবটি Save হয়নি। Clear করবেন?'))return;resetEntry()};$('search').oninput=()=>all('entries').then(renderEntries);$('dateFilter').onchange=()=>all('entries').then(renderEntries);$('actualCash').oninput=renderDifference;$('saveCount').onclick=saveCount;$('exportBtn').onclick=exportBackup;$('importBtn').onclick=()=>$('importFile').click();$('importFile').onchange=e=>{if(e.target.files[0])importBackup(e.target.files[0]);e.target.value=''};openDB().then(async x=>{db=x;$('storageStatus').textContent='LOCAL SAVED';await makeDailyBackup();refresh();runSync()}).catch(()=>{$('storageStatus').textContent='STORAGE ERROR';toast('Local database খুলতে সমস্যা হয়েছে')})}
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 init();
